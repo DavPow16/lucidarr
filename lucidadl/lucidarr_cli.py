@@ -20,6 +20,20 @@ from . import transcode
 
 # --- Lidarr integration (lucidarr, Soularr-style config.ini) ----------------
 
+
+def _failure_reason(max_lines: int = 5) -> str:
+    """Failure lines from the last downloader run (its run.log), for our own log."""
+    try:
+        with open(_base.LOG_PATH, encoding="utf-8", errors="replace") as fh:
+            lines = [ln.strip() for ln in fh if ln.lstrip().startswith(("✗", "⚠"))
+                     or "FATAL ERROR" in ln or "Couldn't clear Cloudflare" in ln
+                     or "No Cloudflare cookie" in ln]
+    except OSError:
+        return " (no run log to read the reason from)"
+    if not lines:
+        return " (no failure reason recorded in the run log)"
+    return " — reason: " + " | ".join(lines[-max_lines:])
+
 async def _lucidarr_cycle(cfg, dry_run: bool = False) -> Dict[str, int]:
     import logging
     import shutil
@@ -110,7 +124,7 @@ async def _lucidarr_cycle(cfg, dry_run: bool = False) -> Dict[str, int]:
                                     organize_on=True, to_fmt=cfg.to_fmt,
                                     bitrate=cfg.bitrate, save_failures=False)
                 if result[0]["ok"] == 0 or not lidarr.audio_dirs(stage):
-                    log.warning("Nothing downloaded for: %s", query)
+                    log.warning("Nothing downloaded for: %s%s", query, _failure_reason())
                     stats["failed"] += 1
                     lidarr.prune_empty(stage)
                     pending.append((aid, query, "no-download"))
